@@ -75,6 +75,7 @@ private:
     void updatePage();
     void showHome();
     void applyChrome();
+    bool hasNoCaption() const;
     void updateTitle();
     void retranslate();
 

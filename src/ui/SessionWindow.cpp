@@ -501,9 +501,17 @@ void SessionWindow::showHome()
     updatePage();
 }
 
+// Qt's full-screen flag can drop while the native window stays captionless (e.g. after moving between monitors);
+// the window's own buttons follow what is on screen, so the window is never left without any.
+bool SessionWindow::hasNoCaption() const
+{
+    const HWND hwnd = reinterpret_cast<HWND>(internalWinId());
+    return hwnd && !isMinimized() && !(GetWindowLongW(hwnd, GWL_STYLE) & WS_CAPTION);
+}
+
 void SessionWindow::applyChrome()
 {
-    const bool full = isFullScreen();
+    const bool full = isFullScreen() || hasNoCaption();
     m_lights->setVisible(full && s_macButtons);
     m_winBox->setVisible(full && !s_macButtons);
 }
@@ -579,8 +587,12 @@ void SessionWindow::enterFullscreen()
 void SessionWindow::toggleFullscreen()
 {
     if (!isFullScreen()) {
-        enterFullscreen();
-        return;
+        if (!hasNoCaption()) {
+            enterFullscreen();
+            return;
+        }
+        // Full screen on screen but not in Qt's state: record it first, or showNormal() below changes nothing.
+        showFullScreen();
     }
     // Leaving must not be taken for a maximise (which would send the window straight back into full screen).
     m_leavingFull = true;
@@ -621,6 +633,10 @@ void SessionWindow::changeEvent(QEvent *e)
 
 bool SessionWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
 {
+    if (eventType == "windows_generic_MSG"
+        && static_cast<const MSG *>(message)->message == WM_STYLECHANGED
+        && static_cast<const MSG *>(message)->wParam == WPARAM(GWL_STYLE))
+        QTimer::singleShot(0, this, &SessionWindow::applyChrome);
     if (isMain() && eventType == "windows_generic_MSG") {
         const auto *msg = static_cast<const MSG *>(message);
         if (msg->message == WM_COPYDATA && msg->lParam) {
